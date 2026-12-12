@@ -344,7 +344,8 @@ func (w *window) setUp(controller uintptr) {
 			l.commit()
 		}
 	} else {
-		comCall(controller, ctlPutIsVisible, 1)
+		w.pageShown = w.seen()
+		comCall(controller, ctlPutIsVisible, boolArg(w.pageShown))
 		w.resizeWebView()
 	}
 	w.layoutControls() // above the webview's window
@@ -413,6 +414,31 @@ func (w *window) resizeWebView() {
 	var r rect
 	procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
 	putBounds(w.controller, r)
+}
+
+// seen tells that the window's pages can be seen: it is neither hidden
+// nor minimized. A window made hidden that never showed counts as seen,
+// so that its page draws before it first shows, ready to show at once
+// (OnReadyToShow), as Electron's paintWhenInitiallyHidden.
+func (w *window) seen() bool { return !w.hidden && w.state != sizeMinimized }
+
+// syncPageShown tells WebView2 whether the window's page can be seen
+// (ICoreWebView2Controller.IsVisible): not while the window is hidden or
+// minimized, which Microsoft asks of hosts, since WebView2 cannot tell
+// that its host is minimized. Its page then draws nothing, goes hidden
+// (document.visibilityState) and WebView2 purges caches to give memory
+// back, as a tray app's hidden window should.
+func (w *window) syncPageShown() {
+	if w.controller == 0 || w.host != nil || w.seen() == w.pageShown {
+		return
+	}
+	w.pageShown = !w.pageShown
+	comCall(w.controller, ctlPutIsVisible, boolArg(w.pageShown))
+	// WM_SETFOCUS may have come while the page was hidden, too early for
+	// MoveFocus.
+	if w.pageShown && w.IsFocused() {
+		w.focusWebView()
+	}
 }
 
 func (w *window) focusWebView() {

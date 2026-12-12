@@ -110,10 +110,10 @@ type window struct {
 	// it while shown: scaled by pageScale from pageAt, in the surface's
 	// pixels, and cut to its corners by corners, a rectangle clip of
 	// webVis. focused tells that it has the keyboard, and
-	// cursor is the cursor its page wants. hidden tells that a host is
-	// hidden, which hides its web views too: WebView2 shows their pages
-	// in windows of its own, which hiding the host alone leaves on the
-	// desktop.
+	// cursor is the cursor its page wants. hidden tells that the window is
+	// hidden (WM_SHOWWINDOW), which hides its pages (seen), a host's web
+	// views too: WebView2 shows their pages in windows of its own, which
+	// hiding the host alone leaves on the desktop.
 	webViews         []*window
 	host             *window
 	comp, comp3, uia uintptr
@@ -127,8 +127,12 @@ type window struct {
 	effect         uintptr
 	shown, focused bool
 	hidden         bool
-	cursor         uintptr
-	saved          struct {
+	// pageShown is what the window last told WebView2 of its page
+	// (syncPageShown), and refocus that an embedded web view had the
+	// keyboard when its host was minimized.
+	pageShown, refocus bool
+	cursor             uintptr
+	saved              struct {
 		style, exStyle uintptr
 		placement      windowPlacement
 	}
@@ -725,6 +729,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		for _, v := range w.webViews {
 			v.placeEmbedded()
 		}
+		w.syncPageShown()
 		if inputRegionShown != nil {
 			inputRegionShown(w, wp != 0)
 		}
@@ -946,6 +951,10 @@ func (w *window) sized(kind uintptr) {
 			w.h.Unmaximized()
 		}
 		w.state = sizeRestored
+	}
+	if (was == sizeMinimized) != (w.state == sizeMinimized) {
+		w.syncPageShown()
+		w.syncEmbeddedShown()
 	}
 	// Nothing of a minimized window shows (Surface.Occluded).
 	if s := w.surface; s != nil && (was == sizeMinimized) != (w.state == sizeMinimized) {

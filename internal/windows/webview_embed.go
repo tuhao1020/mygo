@@ -425,7 +425,28 @@ func (w *window) placeEmbedded() {
 		// in windows of its own, as a select's options.
 		putBounds(w.controller, rect{int32(fx), int32(fy), int32(fx + width), int32(fy + height)})
 	}
-	comCall(w.controller, ctlPutIsVisible, boolArg(w.shown && !w.host.hidden))
+	comCall(w.controller, ctlPutIsVisible, boolArg(w.shown && w.host.seen()))
+}
+
+// syncEmbeddedShown hides the web views of a host minimized, and shows
+// them again once it is restored (syncPageShown), the keyboard back in
+// the one that had it.
+func (w *window) syncEmbeddedShown() {
+	for _, v := range w.webViews {
+		if v.controller == 0 || v.closed {
+			continue
+		}
+		if !w.seen() {
+			v.refocus = v.focused
+		}
+		comCall(v.controller, ctlPutIsVisible, boolArg(v.shown && w.seen()))
+		if w.seen() && v.refocus {
+			v.refocus = false
+			if w.IsFocused() {
+				v.focusWebView()
+			}
+		}
+	}
 }
 
 // webViewAt returns the web view that takes the pointer at x, y in the
